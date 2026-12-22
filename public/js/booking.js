@@ -167,6 +167,7 @@
     const f = $('#details');
     $('#back').addEventListener('click', () => { W.step = 2; render(true); });
     f.addEventListener('input', () => { W.name = f.name.value; W.phone = f.phone.value; W.note = f.note.value; });
+    autoPhone(f.phone);
     setTimeout(() => (W.name ? f.phone : f.name).focus(), 50);
     f.addEventListener('submit', async e => {
       e.preventDefault();

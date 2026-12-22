@@ -67,6 +67,15 @@ const bookingDetail = b => [b.optionName, (b.extras || []).map(e => e.name).join
 // nosaukums SMS ziņām: klientam — ar variantu; frizierei — arī ar ekstrām
 const serviceTitle = (b, full) => b.serviceName + (b.optionName ? ` (${b.optionName})` : '') + (full && (b.extras || []).length ? ' + ' + b.extras.map(e => e.name).join(', ') : '');
 const clean = (v, max = 500) => String(v ?? '').trim().slice(0, max);
+// tālrunis bez valsts koda (8 cipari vai 371 + 8 cipari) → „+371 XXXXXXXX”; ar „+” vai „00” sākts numurs paliek, kā ierakstīts
+const normPhone = v => {
+  const s = clean(v, 40);
+  if (!s || /^(\+|00)/.test(s) || /[^\d\s().\/-]/.test(s)) return s;
+  const d = s.replace(/\D/g, '');
+  if (d.length === 8) return '+371 ' + d;
+  if (/^371\d{8}$/.test(d)) return '+371 ' + d.slice(3);
+  return s;
+};
 const num = (v, min, max, def) => { const n = Number(v); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : def; };
 
 function daySchedule(date) {
@@ -341,7 +350,7 @@ function createBooking({ user, service, date, start, note, by, guestName, guestP
     fail(409, 'Šis laiks pārklājas ar citu pierakstu.');
   }
   const b = {
-    id: U.uid('bkg'), userId: user ? user.id : null, guestName: user ? undefined : clean(guestName, 80), guestPhone: user ? undefined : clean(guestPhone, 40),
+    id: U.uid('bkg'), userId: user ? user.id : null, guestName: user ? undefined : clean(guestName, 80), guestPhone: user ? undefined : normPhone(guestPhone),
     serviceId: service.id, serviceName: service.name, ...addonSnapshot(sel), date, start, end: U.fromMin(e),
     price: price ?? sel.price, priceMax: price == null || price === sel.price ? sel.priceMax : null, // ja admins ieliek savu cenu — tā ir precīza
     status: 'booked', note: clean(note), createdAt: new Date().toISOString(), createdBy: by
@@ -471,7 +480,7 @@ route('POST', '/api/register', null, ({ body, req, res }) => {
   if (!hit('regtry:' + clientIp(req), 30, 60 * 60e3)) fail(429, LIMIT_MSG);
   if (!db.settings.allowRegistration) fail(403, 'Reģistrācija šobrīd ir slēgta. Pieeju vari saņemt salonā.');
   const username = clean(body.username, 64).toLowerCase();
-  const name = clean(body.name, 80), phone = clean(body.phone, 40), email = clean(body.email, 120);
+  const name = clean(body.name, 80), phone = normPhone(body.phone), email = clean(body.email, 120);
   if (name.length < 2) fail(400, 'Lūdzu ievadi vārdu un uzvārdu.');
   if (phone.replace(/\D/g, '').length < 8) fail(400, 'Lūdzu ievadi derīgu tālruņa numuru.');
   validateUsername(username);
@@ -535,6 +544,15 @@ route('GET', '/api/days', null, ({ query, user }) => {
   return { days, closures: db.closures.filter(c => c.date.startsWith(query.month)) };
 });
 
+// agrāk ierakstītie numuri bez valsts koda → +371 (vienreiz, startējot)
+{
+  let n = 0;
+  const fix = (o, k) => { if (o[k]) { const p = normPhone(o[k]); if (p !== o[k]) { o[k] = p; n++; } } };
+  for (const u of db.users) if (u.role === 'client') fix(u, 'phone');
+  for (const b of db.bookings) fix(b, 'guestPhone');
+  if (n) { save(); console.log(`Tālruņa numuriem pielikts +371: ${n}`); }
+}
+
 // --- pieteikšanās bez konta
 const digits = v => {
   let d = String(v || '').replace(/\D/g, '');
@@ -555,7 +573,7 @@ route('POST', '/api/guest/bookings', null, ({ body, req }) => {
   if (clean(body.website)) fail(400, 'Nederīgi dati.'); // slazds robotiem (slēpts lauks)
   const svc = getService(body.serviceId);
   if (!svc || !svc.active) fail(404, 'Pakalpojums nav pieejams.');
-  const name = clean(body.name, 80), phone = clean(body.phone, 40);
+  const name = clean(body.name, 80), phone = normPhone(body.phone);
   if (name.length < 2) fail(400, 'Lūdzu ievadi savu vārdu.');
   if (digits(phone).length < 8 || digits(phone).length > 15) fail(400, 'Lūdzu ievadi derīgu tālruņa numuru.');
   if (!U.isDate(body.date) || !U.isTime(body.start)) fail(400, 'Lūdzu izvēlies datumu un laiku.');
@@ -667,7 +685,7 @@ route('POST', '/api/my/bookings/:id/cancel', 'client', ({ user, params }) => {
 });
 
 route('PUT', '/api/my/profile', 'client', ({ user, body }) => {
-  const name = clean(body.name, 80), phone = clean(body.phone, 40);
+  const name = clean(body.name, 80), phone = normPhone(body.phone);
   if (name.length < 2) fail(400, 'Lūdzu ievadi vārdu.');
   if (phone.replace(/\D/g, '').length < 8) fail(400, 'Lūdzu ievadi derīgu tālruņa numuru.');
   Object.assign(user, { name, phone, email: clean(body.email, 120) });
@@ -761,7 +779,19 @@ route('PUT', '/api/admin/bookings/:id', 'admin', ({ body, params }) => {
     if (body.userId) { if (!getUser(body.userId)) fail(404, 'Klients nav atrasts.'); next.userId = body.userId; delete next.guestName; delete next.guestPhone; }
   }
   if (body.guestName !== undefined && !next.userId) next.guestName = clean(body.guestName, 80);
-  if (body.guestPhone !== undefined && !next.userId) next.guestPhone = clean(body.guestPhone, 40);
+  if (body.guestPhone !== undefined && !next.userId) next.guestPhone = normPhone(body.guestPhone);
+  // klienta dati no pieraksta loga: bez konta — pierakstā, ar kontu — klienta kartiņā
+  const owner = next.userId ? getUser(next.userId) : null, ownerNext = {};
+  if (body.clientName !== undefined) {
+    const n = clean(body.clientName, 80);
+    if (n.length < 2) fail(400, 'Lūdzu ievadi klienta vārdu.');
+    if (owner) ownerNext.name = n; else next.guestName = n;
+  }
+  if (body.clientPhone !== undefined) {
+    const p = normPhone(body.clientPhone), n = p.replace(/\D/g, '').length;
+    if (p && (n < 8 || n > 15)) fail(400, 'Lūdzu ievadi derīgu tālruņa numuru.');
+    if (owner) ownerNext.phone = p; else next.guestPhone = p;
+  }
   const moved = next.date !== b.date || next.start !== b.start || next.end !== b.end || (OCCUPYING.has(next.status) && !OCCUPYING.has(b.status));
   if (moved && OCCUPYING.has(next.status) && !body.force && hasConflict(next.date, U.toMin(next.start), U.toMin(next.end), b.id))
     fail(409, 'Šis laiks pārklājas ar citu pierakstu.');
@@ -769,6 +799,7 @@ route('PUT', '/api/admin/bookings/:id', 'admin', ({ body, params }) => {
   const before = { date: b.date, start: b.start, status: b.status };
   const timeChanged = next.date !== b.date || next.start !== b.start;
   if (timeChanged) { delete next.reminderSentAt; delete next.reminderSkipped; delete next.reminderTest; }
+  if (owner) Object.assign(owner, ownerNext);
   Object.assign(b, next);
   if (timeChanged) { delete b.reminderSentAt; delete b.reminderSkipped; delete b.reminderTest; }
   save();
@@ -819,7 +850,7 @@ route('POST', '/api/admin/clients', 'admin', ({ body }) => {
   validatePassword(body.password);
   const { salt, hash } = U.hashPassword(body.password);
   const u = {
-    id: U.uid('usr'), role: 'client', username, name, phone: clean(body.phone, 40), email: clean(body.email, 120),
+    id: U.uid('usr'), role: 'client', username, name, phone: normPhone(body.phone), email: clean(body.email, 120),
     salt, hash, active: true, notes: clean(body.notes, 2000), createdAt: new Date().toISOString(), createdBy: 'admin'
   };
   db.users.push(u);
@@ -832,7 +863,7 @@ route('PUT', '/api/admin/clients/:id', 'admin', ({ body, params }) => {
   if (!u || u.role !== 'client') fail(404, 'Klients nav atrasts.');
   if (body.username !== undefined) { const un = clean(body.username, 64).toLowerCase(); validateUsername(un, u.id); u.username = un; }
   if (body.name !== undefined) { const n = clean(body.name, 80); if (n.length < 2) fail(400, 'Lūdzu ievadi vārdu.'); u.name = n; }
-  if (body.phone !== undefined) u.phone = clean(body.phone, 40);
+  if (body.phone !== undefined) u.phone = normPhone(body.phone);
   if (body.email !== undefined) u.email = clean(body.email, 120);
   if (body.notes !== undefined) u.notes = clean(body.notes, 2000);
   if (body.active !== undefined) {

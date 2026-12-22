@@ -621,6 +621,7 @@
       foot: `<button class="btn btn-line" data-close>Atcelt</button><button class="btn btn-accent" id="saveBk">Izveidot pierakstu</button>`
     });
     const f = $('form', el);
+    autoPhone(f.guestPhone);
     const syncGuest = () => $$('.guest', el).forEach(x => x.classList.toggle('hidden', !!f.userId.value));
     syncGuest();
     f.userId.addEventListener('change', syncGuest);
@@ -658,8 +659,11 @@
           ${client ? `<button type="button" class="btn btn-sm btn-ghost" id="openClient">${icon('user')}Klienta kartiņa</button>` : '<span class="chip">Klients bez konta</span>'}
           ${b.createdBy === 'guest' ? '<span class="chip">Pieteikts tiešsaistē</span>' : b.createdBy === 'client' ? '<span class="chip">Pieteikts kontā</span>' : ''}
         </div>
-        ${b.note ? `<div class="alert info" style="margin-bottom:16px"><b>Klienta komentārs:</b> ${esc(b.note)}</div>` : ''}
         <form class="form-grid">
+          <label class="field"><span>Klienta vārds</span><input class="input" name="clientName" data-nofocus maxlength="80" value="${esc(b.guest && !b.userId && b.clientName === 'Klients bez konta' ? '' : b.clientName)}" required></label>
+          <label class="field"><span>Tālrunis</span><input class="input" name="clientPhone" data-nofocus type="tel" maxlength="40" placeholder="+371 …" value="${esc(b.clientPhone || '')}"></label>
+          ${client ? '<p class="full small muted" style="margin:-8px 0 0">Vārds un tālrunis mainīsies arī klienta kartiņā un pārējos šī klienta pierakstos.</p>' : ''}
+          <label class="field full"><span>Klienta komentārs</span><textarea class="input" name="note" data-nofocus rows="2" maxlength="500" style="min-height:64px" placeholder="Klients komentāru nav atstājis">${esc(b.note || '')}</textarea></label>
           <div class="field full"><span>Statuss</span><div class="seg" id="stSeg" style="flex-wrap:wrap">${Object.entries(LV.status).map(([k, v]) => `<button type="button" data-st="${k}" class="${k === b.status ? 'on' : ''}">${v}</button>`).join('')}</div></div>
           <label class="field full"><span>Pakalpojums</span><select class="input" name="serviceId">${serviceOptions(b.serviceId, b.serviceName)}</select></label>
           <div class="full bk-addons" id="addonBox"></div>
@@ -673,6 +677,8 @@
       foot: `<button class="btn btn-danger spacer" id="delBk">${icon('trash')}Dzēst</button><button class="btn btn-line" data-close>Aizvērt</button><button class="btn" id="saveBk">Saglabāt</button>`
     });
     const f = $('form', el);
+    autoPhone(f.clientPhone);
+    const orig = { clientName: f.clientName.value, clientPhone: f.clientPhone.value, note: f.note.value };
     let status = b.status;
     $$('#stSeg button', el).forEach(x => x.addEventListener('click', () => {
       status = x.dataset.st; $$('#stSeg button', el).forEach(y => y.classList.toggle('on', y === x));
@@ -692,10 +698,14 @@
     if ($('#openClient', el)) $('#openClient', el).addEventListener('click', () => { close(); clientModal(client); });
     $('#saveBk', el).addEventListener('click', e => withBusy(e.currentTarget, async () => {
       const data = { ...formData(f), status };
+      data.clientPhone = normPhone(data.clientPhone);
+      if (data.clientName.trim().length < 2) { toast('Lūdzu ievadi klienta vārdu.', 'error'); f.clientName.focus(); return; }
+      for (const k of Object.keys(orig)) if (data[k] === orig[k]) delete data[k]; // nemainītus klienta datus nesūta
       if (selTouched) Object.assign(data, { optionId: sel.optionId || '', extraIds: sel.extraIds }); // nemainītu izvēli nesūta — pieraksta nosaukumi paliek
       try {
         const r = await saveWithConflict(force => API.put(`/api/admin/bookings/${b.id}`, { ...data, force }));
         if (!r) return;
+        if (data.clientName !== undefined || data.clientPhone !== undefined) clients = null; // klienta kartiņa jāielasa no jauna
         toast('Izmaiņas saglabātas.'); close(); refreshCurrent();
       } catch (x) { toast(x.message, 'error'); }
     }));
@@ -768,6 +778,7 @@
         : `<button class="btn btn-danger spacer" id="delCl">${icon('trash')}Dzēst</button><button class="btn btn-line" id="resetPw">${icon('key')}Jauna parole</button><button class="btn" id="saveCl">Saglabāt</button>`
     });
     const f = $('form', el);
+    autoPhone(f.phone);
     if (isNew) {
       f.name.addEventListener('input', () => { if (!f.username.dataset.touched) f.username.value = slugUsername(f.name.value); });
       f.username.addEventListener('input', () => { f.username.dataset.touched = 1; });

@@ -159,7 +159,7 @@ function openModal({ title, subtitle = '', body = '', foot = '', wide = false, o
   document.addEventListener('keydown', onKey);
   document.body.appendChild(wrap);
   const m = $('.modal', wrap);
-  const first = $('input:not([type=hidden]), select, textarea', m);
+  const first = $$('input:not([type=hidden]), select, textarea', m).find(x => !x.hasAttribute('data-nofocus'));
   setTimeout(() => (first || $('[data-close]', m)).focus(), 50);
   if (onOpen) onOpen(m, close);
   return { el: m, close };
@@ -213,6 +213,27 @@ function svcRange(svc) {
 }
 // „+15 min · +10 €” (tukšs, ja nekas netiek pieskaitīts)
 const addonPlus = x => [x.duration ? `+${fmt.dur(x.duration)}` : '', x.price ? `+${fmt.money(x.price)}` : ''].filter(Boolean).join(' · ');
+
+// tālrunis bez valsts koda → „+371 XXXXXXXX” (tāpat kā serverī)
+function normPhone(v) {
+  const s = String(v || '').trim();
+  if (!s || /^(\+|00)/.test(s) || /[^\d\s().\/-]/.test(s)) return s;
+  const d = s.replace(/\D/g, '');
+  if (d.length === 8) return '+371 ' + d;
+  if (/^371\d{8}$/.test(d)) return '+371 ' + d.slice(3);
+  return s;
+}
+// pieliek +371, kad lauks pamests (vai pārlūks to aizpildījis automātiski)
+function autoPhone(input) {
+  if (!input || input.dataset.autoPhone) return;
+  input.dataset.autoPhone = 1;
+  const fix = () => {
+    const n = normPhone(input.value);
+    if (n !== input.value) { input.value = n; input.dispatchEvent(new Event('input', { bubbles: true })); }
+  };
+  input.addEventListener('blur', fix);
+  input.addEventListener('change', fix);
+}
 
 function formData(form) {
   const o = {};

@@ -254,6 +254,7 @@
           <div class="full"><button class="btn btn-line" type="submit">${icon('key')} Mainīt paroli</button></div>
         </form>`
     });
+    autoPhone($('#pf', el).phone);
     $('#pf', el).addEventListener('submit', async e => {
       e.preventDefault();
       await withBusy(e.submitter, async () => {

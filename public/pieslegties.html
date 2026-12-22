@@ -107,6 +107,7 @@
         catch (x) { err.textContent = x.message; err.classList.remove('hidden'); }
       });
     });
+    autoPhone($('#registerForm [name=phone]'));
     const nameIn = $('#registerForm [name=name]'), userIn = $('#registerForm [name=username]');
     nameIn.addEventListener('input', () => { if (!userIn.dataset.touched) userIn.value = slugUsername(nameIn.value); });
     userIn.addEventListener('input', () => { userIn.dataset.touched = '1'; });
